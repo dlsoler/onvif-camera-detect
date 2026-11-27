@@ -1,7 +1,8 @@
-
 mod camera;
 mod discovery;
+mod snapshot;
 
+use std::io::{self, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::time::Duration;
 
@@ -46,10 +47,7 @@ fn print_camera(camera: &Camera) {
         camera.manufacturer().unwrap_or("Desconocido")
     );
 
-    println!(
-        "Modelo:     {}",
-        camera.model().unwrap_or("Desconocido")
-    );
+    println!("Modelo:     {}", camera.model().unwrap_or("Desconocido"));
 
     println!("XAddrs:");
 
@@ -60,7 +58,8 @@ fn print_camera(camera: &Camera) {
     println!();
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let socket = UdpSocket::bind(SocketAddrV4::new(WIFI_IP, 0))?;
 
     socket.set_multicast_ttl_v4(1)?;
@@ -81,6 +80,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     for camera in cameras.values() {
         print_camera(camera);
+
+        print!(
+            "Usuario ONVIF para {} (Enter para anónimo): ",
+            camera.address
+        );
+        io::stdout().flush()?;
+        let mut username = String::new();
+        if io::stdin().read_line(&mut username)? == 0 {
+            return Err("No se pudo leer el usuario ONVIF".into());
+        }
+        let username = username.trim_end_matches(['\r', '\n']);
+        let credentials = if username.is_empty() {
+            None
+        } else {
+            let password = rpassword::prompt_password("Contraseña ONVIF: ")?;
+            Some((username, password))
+        };
+
+        match snapshot::snapshot_urls(camera, credentials.as_ref().map(|(u, p)| (*u, p.as_str())))
+            .await
+        {
+            Ok(results) => {
+                if results.is_empty() {
+                    println!("No se encontraron perfiles de medios para consultar imágenes.");
+                }
+                for (profile, result) in results {
+                    match result {
+                        Ok(uri) => println!("Imagen ({profile}): {uri}"),
+                        Err(error) => {
+                            eprintln!("No se pudo obtener la URL de imagen para {profile}: {error}")
+                        }
+                    }
+                }
+            }
+            Err(error) => eprintln!("No se pudo consultar la URL de imagen: {error}"),
+        }
+        println!();
     }
 
     Ok(())

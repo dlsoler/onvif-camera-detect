@@ -4,4 +4,12 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+oxvif = "0.18"
 quick-xml = "0.42.0"
+rpassword = "7"
+tokio = { version = "1", features = ["macros", "rt"] }
+url = "2"
+
+[dev-dependencies]
+async-trait = "0.1"
+oxvif = { version = "0.18", features = ["mock"] }
